@@ -17,8 +17,9 @@ TODAY = datetime.now(MSK).date().isoformat()
 LIST = 'https://hacklist.ru/'
 CODE = 'https://codenrock.com/'
 ZERO = 'https://web.zerohub.ru/hackathons/'
+IWENTY = 'https://iwenty.ru/moskva/tema/hakaton'
 FEED = Path('data/daily.json')
-ALLOWED = {urlsplit(u).hostname for u in (LIST, CODE, ZERO)}
+ALLOWED = {urlsplit(u).hostname for u in (LIST, CODE, ZERO, IWENTY)}
 MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
 RU_DATE = r'(\d{1,2}) (' + '|'.join(MONTHS) + r') (20\d\d)'
 HACK = re.compile(r'хакат[оа]н|hackathon|\b\w*хак\b|\w+hacks?\b', re.I)
@@ -254,8 +255,53 @@ def zerohub(card):
                  source=['Подборка ZeroHub',ZERO],**extra)
 
 
+def iwenty(card):
+    url = urljoin(IWENTY,card['href'])
+    page = fetch(url)
+    data = next((v for v in (json.loads(s.string) for s in page.select('script[type="application/ld+json"]') if s.string)
+                 if isinstance(v,dict) and v.get('@type')=='Event'),None)
+    if not data:
+        raise ValueError('missing event data')
+    if not data.get('eventStatus','').endswith('EventScheduled'):
+        return
+    name, desc = clean(data.get('name')), clean(data.get('description'))
+    evidence = name+' '+desc
+    if not HACK.search(name) or EXCLUDE.search(evidence) or BLOCK.search(evidence):
+        return
+    mode = data.get('eventAttendanceMode','').split('/')[-1]
+    location = data.get('location') or {}
+    if not isinstance(location,dict):
+        return
+    address = location.get('address') or {}
+    city = address.get('addressLocality','') if isinstance(address,dict) else ''
+    # The Moscow listing also shows online qualifiers with finals in other cities.
+    if mode=='OnlineEventAttendanceMode':
+        if PHYSICAL.search(evidence+' '+content(card.parent)):
+            return
+        fmt = 'online'
+    elif mode in ('OfflineEventAttendanceMode','MixedEventAttendanceMode') and city.lower()=='москва':
+        fmt = 'hybrid' if mode.startswith('Mixed') else 'moscow'
+        evidence += ' '+city
+    else:
+        return
+    org = data.get('organizer') or {}
+    organizer = clean(org.get('name')) if isinstance(org,dict) else ''
+    proof = geography(fmt,evidence+' '+organizer,url)
+    if not proof:
+        return
+    def local_day(value):
+        stamp = datetime.fromisoformat(value.replace('Z','+00:00'))
+        return (stamp.astimezone(MSK) if stamp.tzinfo else stamp).date().isoformat()
+    start = local_day(data['startDate'])
+    end = local_day(data.get('endDate') or data['startDate'])
+    return event('Айвенти',name,url,start,end,fmt,organizer,description=desc,ru_proof=proof,review=True)
+
+
 def candidates(label, url, adapter):
     page = fetch(url)
+    if adapter == iwenty:
+        cards = page.select('a[href^="/moskva/event/"]')
+        return len(cards), [a for a in cards if HACK.search(content(a)) and not EXCLUDE.search(content(a))]
     if adapter == hacklist:
         cards = page.select('article h3 a[href^="/itevents/"]')
         return len(cards), [a.find_parent('article') for a in cards if HACK.search(content(a))
@@ -274,7 +320,7 @@ def candidates(label, url, adapter):
 
 SOURCES = [('Hacklist',LIST,hacklist),('Hacklist Москва',LIST+'events/moscow/',hacklist),
            ('Hacklist онлайн',LIST+'events/online/',hacklist),('Codenrock',CODE,codenrock),
-           ('ZeroHub',ZERO,zerohub)]
+           ('ZeroHub',ZERO,zerohub),('Айвенти',IWENTY,iwenty)]
 
 
 def main():

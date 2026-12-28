@@ -68,33 +68,6 @@
     "end": "2027-02"
   },
   {
-    "name": "Продуктовое программирование · Чемпионат и первенство ФО",
-    "url": "https://fsp-russia.ru/kalendar-meropriyatij/ekp-2027-25/",
-    "source": [
-      "Описание дисциплины",
-      "https://fsp-russia.ru/discipliny/programmirovanie-produktovoe/"
-    ],
-    "start": "2027-10-21",
-    "end": "2027-10-24"
-  },
-  {
-    "name": "Inno Case Hack 2027",
-    "url": "https://inno.hse.ru/innocasehack",
-    "apply": "https://inno.hse.ru/innocasehack#reg",
-    "source": [
-      "Анонс ВШЭ с адресом",
-      "https://inno.hse.ru/announcements/1223021616.html"
-    ],
-    "start": "2027-02-13",
-    "end": "2027-02-13"
-  },
-  {
-    "name": "AITH Game Jam",
-    "url": "https://itch.io/jam/aith-game-jam",
-    "start": "2027-01-08",
-    "end": "2027-01-10"
-  },
-  {
     "name": "AI Clickise Hackathon",
     "url": "https://ai.clickise.org/",
     "source": [
