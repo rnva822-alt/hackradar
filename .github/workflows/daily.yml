@@ -1,0 +1,57 @@
+name: HackRadar daily
+on:
+  schedule:
+    - cron: '15 6 * * *' # 09:15 Moscow
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['data/daily.json', 'README.md']
+
+concurrency:
+  group: hackradar-pages
+  cancel-in-progress: false
+permissions: {}
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install parser
+        run: python -m pip install -q 'beautifulsoup4==4.14.3' 'requests==2.33.1'
+      - name: Check listings and build catalog
+        run: python scripts/daily.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - name: Save search results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- data/daily.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Refresh HackRadar listings"
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
+          fi
+  publish:
+    needs: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

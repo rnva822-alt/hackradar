@@ -1,0 +1,51 @@
+{
+  "scanned": "2026-12-28T18:15+03:00",
+  "sources": 6,
+  "successful": 6,
+  "added": 1,
+  "items": [
+    {
+      "id": "auto-a9d23344584250d3",
+      "name": "Quant AI Hackathon 2027",
+      "url": "https://www.theamse.org/hackathon/QuantAIHackathon2027",
+      "start": "2027-03-27",
+      "end": "2027-03-28",
+      "format": "online",
+      "org": "Epicentral Pvt Ltd · AMSE",
+      "art": "chip",
+      "topics": [
+        "ai",
+        "dev"
+      ],
+      "people": [],
+      "team": "Состав по правилам события",
+      "audience": "Международный набор. Возможность участия из России уточните у организатора.",
+      "description": "Командный хакатон в два этапа. Сначала отправьте идею в виде презентации. Отобранные команды представят проект онлайн.",
+      "note": "Форма ещё не открыта. Часовой пояс первого этапа не указан. Отправьте презентацию заранее и сверьте условия с регламентом.",
+      "origin": "AMSE",
+      "addedOn": "2026-12-28",
+      "seen": "2026-12-28",
+      "global": true,
+      "checkCountry": true,
+      "deadline": "2027-03-21",
+      "steps": [
+        [
+          "2027-03-21",
+          "Отправить презентацию"
+        ],
+        [
+          "2027-03-27",
+          "Начало онлайн-защит"
+        ]
+      ],
+      "source": [
+        "Календарь AMSE",
+        "https://www.theamse.org/hackathons"
+      ],
+      "announced": true,
+      "free": true,
+      "prize": "1 000 $",
+      "cash": true
+    }
+  ]
+}
