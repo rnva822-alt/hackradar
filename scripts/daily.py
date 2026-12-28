@@ -17,13 +17,11 @@ TODAY = datetime.now(MSK).date().isoformat()
 LIST = 'https://hacklist.ru/'
 CODE = 'https://codenrock.com/'
 ZERO = 'https://web.zerohub.ru/hackathons/'
-AMSE = 'https://www.theamse.org/hackathons'
 FEED = Path('data/daily.json')
-ALLOWED = {urlsplit(u).hostname for u in (LIST, CODE, ZERO, AMSE)} | {
-    'theamse.org', 'forms.gle', 'docs.google.com'}
+ALLOWED = {urlsplit(u).hostname for u in (LIST, CODE, ZERO)}
 MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
 RU_DATE = r'(\d{1,2}) (' + '|'.join(MONTHS) + r') (20\d\d)'
-HACK = re.compile(r'хакатон|хакат[оа]н|hackathon|\b\w*хак\b|\w+hacks?\b', re.I)
+HACK = re.compile(r'хакат[оа]н|hackathon|\b\w*хак\b|\w+hacks?\b', re.I)
 EXCLUDE = re.compile(r'\bctf\b|game\s*jam|гейм[ -]?джем|митап|олимпиад|кейс-чемпионат|meetup|devpost', re.I)
 BLOCK = re.compile(r'(?:except|excluding|not open to|ineligible|prohibited countries)[^.!?]{0,180}russia|'
                    r'\b(?:india|usa|us residents|eu residents) only\b|только (?:для )?(?:граждан|жителей) (?!рф\b|россии)|'
@@ -80,10 +78,6 @@ def ru_dates(text):
             for d, m, y in re.findall(RU_DATE, text.lower())]
 
 
-def en_date(d, m, y):
-    return datetime.strptime(f'{d} {m[:3]} {y}', '%d %b %Y').date().isoformat()
-
-
 def title_key(title):
     return re.sub(r'[^а-яa-z0-9]', '', re.sub(r'хакатон|hackathon|20\d\d', '', title.lower().replace('ё', 'е')))
 
@@ -94,15 +88,18 @@ def same(a, b):
     def urls(e):
         raw = [e.get('url'), e.get('apply'), (e.get('source') or [None,None])[1]]
         return {re.sub(r'^https?://(www\.)?', '', u.split('?')[0].split('#')[0].lower()).rstrip('/')
-                .replace('theamse.org/event/', 'theamse.org/hackathon/')
-                for u in raw if u and u != ZERO and u != AMSE}
+                for u in raw if u and u != ZERO}
     x, y = sorted((title_key(a['name']), title_key(b['name'])), key=len)
     return bool(urls(a) & urls(b) or (x and x == y) or (len(x)>=7 and x in y))
 
 
 def event(provider, name, url, start, end, fmt, org, deadline='', audience='', description='',
-          international=False, **extra):
-    if not link(url) or not name or not fmt or not HACK.search(name+' '+description):
+          ru_proof=None, **extra):
+    if not ru_proof or not link(url) or not name or not fmt:
+        return
+    if re.search(r'\b(?:unstop|devpost|devfolio|dorahacks|hackerearth)\.',url,re.I):
+        return
+    if not HACK.search(name+' '+description):
         return
     if EXCLUDE.search(name) or BLOCK.search(' '.join([name, description, audience])):
         return
@@ -127,8 +124,9 @@ def event(provider, name, url, start, end, fmt, org, deadline='', audience='', d
                 audience=clean(audience)[:350] or 'Требования к участникам указаны в анонсе.',
                 description=clean(description)[:420] or 'Подробности задания и порядок участия опубликованы на странице хакатона.',
                 note='Карточка добавлена автоматически. Перед подачей заявки проверьте сроки и условия у организатора.',
-                origin=provider, addedOn=TODAY, seen=TODAY, **{'global':international, 'checkCountry':international})
+                origin=provider, addedOn=TODAY, seen=TODAY, country='RU', geography=ru_proof)
     if fmt != 'online':
+        item['city'] = 'Москва'
         item['place'] = 'Москва' if fmt=='moscow' else 'Онлайн и очный этап в Москве'
     if deadline:
         item['deadline'] = deadline
@@ -138,16 +136,37 @@ def event(provider, name, url, start, end, fmt, org, deadline='', audience='', d
     return item
 
 
+PHYSICAL = re.compile(r'\bочн|оф{1,2}лайн|гибрид|in.person|on.site|\bлично\b|финал в (?!онлайн)',re.I)
+MOSCOW = re.compile(r'\bмоскв[ае]\b',re.I)
+FOREIGN = re.compile(r'международн|по всему миру|любой страны|всего мира|\bснг\b|international|global|worldwide|'
+                     r'казахстан|узбекистан|беларус|кыргызстан|армении|таджикистан|азербайджан|грузии', re.I)
+RUSSIAN_EVENT = re.compile(r'\bвсероссийск|\bроссийск\w* (?:онлайн[- ])?хакатон|'
+                           r'хакатон (?:проходит |пройд[её]т |проводится )?в россии\b|'
+                           r'\b(?:сбербанк|сбер|рослесхоз|итмо|ниу вшэ|мгту им|мфти|'
+                           r'университет мисис|московский политех|московск\w+ государственн\w+ университет|'
+                           r'новосибирск\w+ государственн\w+ университет|фонд «сколково»|минцифры россии)\b', re.I)
+
+
+def geography(fmt, evidence, url):
+    # An international contest accepting Russian applicants is not a Russian event.
+    # A Russian-language listing, a .ru URL or a prize in roubles is insufficient.
+    if fmt in ('moscow','hybrid'):
+        return 'Москва' if MOSCOW.search(evidence) and not re.search(r'московск(ой|ая) област|санкт-петербург|екатеринбург|казан[ьи]|новосибирск|минск|астан[ае]|алматы|твер[ьи]',evidence,re.I) else None
+    if fmt!='online' or FOREIGN.search(evidence) or PHYSICAL.search(evidence):
+        return
+    match = RUSSIAN_EVENT.search(evidence)
+    if match:
+        return clean(match[0])
+
+
 def format_ru(label, description):
     label = label.lower().strip()
-    moscow = re.search(r'\bмоскв[ае]\b', label)
-    physical = re.search(r'офлайн|оффлайн|\bочно|гибрид', label)
     online = 'онлайн' in label or 'дистанционн' in label
-    if physical:
-        if not moscow or re.search('петербург|спб|московская область|москва, [а-я]',label):
+    if PHYSICAL.search(label):
+        if not MOSCOW.search(label) or re.search('петербург|спб|московская область|москва, [а-я]',label):
             return
         return 'hybrid' if online or 'гибрид' in label else 'moscow'
-    if online and not re.search(r'\bочн|оф{1,2}лайн|гибрид|in.person',description,re.I):
+    if online and not PHYSICAL.search(description):
         return 'online'
 
 
@@ -157,8 +176,10 @@ def hacklist(card):
     fields = {content(t):content(t.find_next_sibling('dd')) for t in p.select('dl dt')}
     obj = next((j for j in (json.loads(s.string) for s in p.select('script[type="application/ld+json"]') if s.string)
                 if isinstance(j,dict) and j.get('@type')=='Event'),None)
-    if not obj or 'EventScheduled' not in obj.get('eventStatus','') or 'Формат' not in fields:
+    if not obj or 'Формат' not in fields:
         raise ValueError('missing event data')
+    if 'EventScheduled' not in obj.get('eventStatus',''):
+        return
     desc = obj.get('description','')
     fmt = format_ru(fields['Формат'],desc)
     city = ((obj.get('location') or {}).get('address') or {}).get('addressLocality','')
@@ -171,7 +192,9 @@ def hacklist(card):
         target = url
     return event('Hacklist',obj['name'],target,obj['startDate'][:10],(obj.get('endDate') or obj['startDate'])[:10],
                  fmt,fields.get('Организатор'),dates[-1] if dates and 'до ' in reg else '',
-                 fields.get('Для кого',''),desc,source=['Анонс Hacklist',url] if target!=url else None)
+                 fields.get('Для кого',''),desc,
+                 ru_proof=geography(fmt,' '.join([obj['name'],fields.get('Организатор',''),fields['Формат'],desc]),target),
+                 source=['Анонс Hacklist',url] if target!=url else None)
 
 
 def codenrock(card):
@@ -185,7 +208,7 @@ def codenrock(card):
         return
     desc = content(card.select_one('p'))
     fmt = ''
-    if re.search(r'гибрид|очн\w+ (защита|финал|этап)|офлайн',text,re.I):
+    if PHYSICAL.search(text):
         if re.search(r'(?:защита|финал|этап|офлайн) [^.!?]{0,32}\bМоскв[ае]\b',text,re.I):
             fmt = 'hybrid' if re.search('гибрид|онлайн',text,re.I) else 'moscow'
     elif re.search(r'онлайн|дистанционн',text,re.I):
@@ -194,56 +217,13 @@ def codenrock(card):
     official = next((link(a['href']) for a in p.select('a[href]') if 'Перейти на сайт мероприятия' in content(a)), '')
     return event('Codenrock',content(card.h3),official or url,dates[0],dates[-1],fmt,'Codenrock',
                  ru_dates(reg[0])[0] if reg else '',description=desc,
+                 ru_proof=geography(fmt,content(card.h3)+' '+desc+' '+text.split('Мероприятие:')[-1].split('Codenrock Главная')[0],official or url),
                  source=['Карточка Codenrock',url] if official else None)
-
-
-def amse(card):
-    url = urljoin(AMSE,card['href'])
-    p = fetch(url)
-    text = content(p)
-    first = re.search(r'Round I \(Idea / PPT Submission\): (\d+) ([A-Za-z]+) (20\d\d)', text)
-    final = re.search(r'Round II \(Online Presentation\): (\d+)\s*[-–]\s*(\d+) ([A-Za-z]+) (20\d\d)',text)
-    if not first or not final or 'International Hackathon' not in text or BLOCK.search(text) or 'devpost' in str(p).lower():
-        return
-    deadline = en_date(*first.groups())
-    if deadline < TODAY:
-        return
-    start, end = [en_date(d,final[3],final[4]) for d in final.groups()[:2]]
-    form = p.select_one('a[href^="https://forms.gle/"],a[href^="https://docs.google.com/forms/"]')
-    info = {}
-    if form and link(form['href']):
-        try:
-            state = content(fetch(form['href'])).lower()
-        except (requests.RequestException,ValueError):
-            state = ''
-        if re.search('no longer accepting|registration closed|при[её]м ответов прекращ',state):
-            return
-        if re.search('will (?:start|open)|open soon|not yet open',state):
-            info['announced'] = True
-        elif 'team registration' in state and re.search('team (?:name|leader)|имя команды|email address',state):
-            info['apply'] = form['href']
-        else:
-            info['review'] = True
-    else:
-        info['review'] = True
-    if 'no registration fee' in text.lower():
-        info['free'] = True
-    prize = re.search(r'Total Prize Pool\s*:\s*\$([0-9,]+)',text)
-    if prize:
-        info.update(prize=prize[1].replace(',',' ')+' $',cash=True)
-    item = event('AMSE', content(card.h3),url,start,end,'online',content(card.p)+' · AMSE',deadline,
-                 'Международный набор. Возможность участия из России уточните у организатора.',
-                 'Командный хакатон в два этапа. Сначала отправьте идею в виде презентации. Отобранные команды представят проект онлайн.',
-                 True,steps=[[deadline,'Отправить презентацию'],[start,'Начало онлайн-защит']],
-                 source=['Календарь AMSE',AMSE], **info)
-    if item:
-        item['note'] = ('Форма ещё не открыта. ' if info.get('announced') else '') + 'Часовой пояс первого этапа не указан. Отправьте презентацию заранее и сверьте условия с регламентом.'
-    return item
 
 
 def zerohub(card):
     meta = content(card.select_one('.meta'))
-    if not re.search('международный|по всему миру|россия|москва',meta,re.I):
+    if not re.search(r'\b(?:россия|москва)\b',meta,re.I) or FOREIGN.search(meta):
         return
     name = content(card.h2).rstrip(' ↗')
     if not HACK.search(name):
@@ -268,7 +248,9 @@ def zerohub(card):
             deadline = stamp.date().isoformat()
             extra['time'] = stamp.strftime('%H:%M')
     return event('ZeroHub',name,url,ru_dates(dates[0])[0],ru_dates(dates[2])[0],fmt,urlsplit(url).hostname,
-                 deadline,description=content(card.select_one('.task')), international='Россия' not in meta,
+                 deadline,description=content(card.select_one('.task')), ru_proof=geography(fmt,meta+' '+name+' '+content(card.select_one('.task')),url) or
+                 ('Россия' if fmt=='online' and re.search(r'Россия\s*/\s*онлайн',meta,re.I) and
+                  not FOREIGN.search(content(card)) and not PHYSICAL.search(content(card)) else None),
                  source=['Подборка ZeroHub',ZERO],**extra)
 
 
@@ -285,10 +267,6 @@ def candidates(label, url, adapter):
         return len(cards), [a for a in cards if HACK.search(content(a))
                             and max(ru_dates(content(a)) or [''])>=TODAY and
                             not (re.search('Регистрация: до '+RU_DATE,content(a)) and ru_dates(content(a))[0]<TODAY)]
-    if adapter == amse:
-        cards = page.select('a.event-item[href] .event-date-range')
-        return len(cards), [a.find_parent('a') for a in cards if (m:=re.search(r'([A-Za-z]+) .*?(\d+), (20\d\d)',content(a)))
-                            and en_date(m[2],m[1],m[3]) >= TODAY]
     cards = page.select('article.event[data-sort]')
     return len(cards), [a for a in cards if a.get('data-russia')=='not_excluded' and a.get('data-games')=='0'
                         and a['data-sort']>=TODAY and a.get('data-format') in ('online','hybrid')]
@@ -296,13 +274,14 @@ def candidates(label, url, adapter):
 
 SOURCES = [('Hacklist',LIST,hacklist),('Hacklist Москва',LIST+'events/moscow/',hacklist),
            ('Hacklist онлайн',LIST+'events/online/',hacklist),('Codenrock',CODE,codenrock),
-           ('ZeroHub',ZERO,zerohub),('AMSE',AMSE,amse)]
+           ('ZeroHub',ZERO,zerohub)]
 
 
 def main():
     manual = json.loads(Path('data/known.json').read_text())
     saved = json.loads(FEED.read_text())['items'] if FEED.exists() else []
-    items = [e for e in saved if not any(same(e,m) for m in manual)]
+    items = [e for e in saved if e.get('country')=='RU' and e.get('geography') and
+             (e.get('format')=='online' or e.get('city')=='Москва') and not any(same(e,m) for m in manual)]
     added, seen, report, complete = [], set(), [], []
     for label, url, adapter in SOURCES:
         errors = count = 0
